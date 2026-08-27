@@ -26,24 +26,24 @@
 #         src="{{ epc_qr_data_uri(doc.company, doc.name,
 #                                 bank_iban, doc.grand_total) }}">
 # ============================================================
- 
+
 import base64
 import io
- 
+
 import frappe
 from segno import helpers
- 
- 
+
+
 def epc_qr_data_uri(name, reference, iban, amount, scale=4, border=0, currency="EUR"):
 	"""Liefert einen EPC-QR-Code (SEPA-Überweisung) als data:image/png;base64,...
- 
+
 	Gibt bei fehlenden oder ungültigen Eingaben einen leeren String zurück,
 	damit ein unvollständiger Beleg nicht das ganze PDF sprengt. Das <img>
 	bleibt dann leer - wkhtmltopdf stört sich an src="" nicht.
 	"""
 	if not (name and iban and amount):
 		return ""
- 
+
 	try:
 		qr = helpers.make_epc_qr(
 			name=str(name)[:70],          # EPC-Spezifikation: max. 70 Zeichen
@@ -61,11 +61,11 @@ def epc_qr_data_uri(name, reference, iban, amount, scale=4, border=0, currency="
 			message=frappe.get_traceback(),
 		)
 		return ""
- 
- 
+
+
 def get_company_iban(company):
 	"""IBAN des Firmenkontos - eindeutig statt "irgendein Bank Account".
- 
+
 	Im bisherigen Druckformat stand:
 	    frappe.db.get_value("Bank Account", filters={"company": doc.company}, ...)
 	Das liefert bei mehreren Konten ein zufälliges. is_company_account grenzt ein.

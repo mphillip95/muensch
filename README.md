@@ -1,41 +1,102 @@
-### Muensch
+# muensch — Kalkulation & Druckhilfen für ERPNext
 
-different things
+Bündelt zwei Dinge, die bisher als lose Client Scripts und Print-Format-Bastelei
+auf jeder Instanz einzeln gepflegt wurden:
 
-### Installation
+- **Wareneinsatz, Marge und Gewinn** auf Angebot, Auftrag und Ausgangsrechnung
+- **EPC-QR-Code** als Data-URI statt HTTP-Aufruf (behebt den PDF-Fehler beim Mailversand)
 
-You can install this app using the [bench](https://github.com/frappe/bench) CLI:
+---
 
-```bash
-cd $PATH_TO_YOUR_BENCH
-bench get-app $URL_OF_THIS_REPO --branch develop
-bench install-app muensch
+## Dateien einsortieren
+
+```
+apps/muensch/
+└── muensch/
+    ├── api.py                        <- neu
+    ├── utils.py                      <- der EPC-QR-Helper (bereits vorhanden)
+    ├── hooks.py                      <- Inhalt aus hooks_snippet.py ergänzen
+    ├── fixtures/
+    │   └── custom_field.json         <- neu
+    └── public/js/
+        ├── muensch.bundle.js         <- neu
+        └── margin.js                 <- neu
 ```
 
-### Contributing
-
-This app uses `pre-commit` for code formatting and linting. Please [install pre-commit](https://pre-commit.com/#installation) and enable it for this repository:
+## Installieren
 
 ```bash
-cd apps/muensch
-pre-commit install
+cd ~/frappe-bench
+bench build --app muensch
+bench --site muensch.at migrate      # spielt die Custom Fields ein
+bench --site muensch.at clear-cache
+bench restart
 ```
 
-Pre-commit is configured to use the following tools for checking and formatting your code:
+`bench migrate` ist der Schritt, der die Fixtures anlegt — nicht `install-app`.
 
-- ruff
-- eslint
-- prettier
-- pyupgrade
+## Einrichten
 
-### CI
+Verkaufseinstellungen → Abschnitt **Kalkulation / Marge**:
 
-This app can use GitHub Actions for CI. The following workflows are configured:
+- **Einkaufspreisliste für Margenberechnung** — eine Preisliste mit Typ *Einkauf*,
+  z. B. „Standard Buying". Ohne Angabe fällt die Berechnung auf `last_purchase_rate`
+  und dann `valuation_rate` zurück.
+- **Marge als Handelsspanne** — an: Gewinn / Umsatz. Aus: Gewinn / Wareneinsatz.
 
-- CI: Installs this app and runs unit tests on every push to `develop` branch.
-- Linters: Runs [Frappe Semgrep Rules](https://github.com/frappe/semgrep-rules) and [pip-audit](https://pypi.org/project/pip-audit/) on every pull request.
+---
 
+## WICHTIG vor dem ersten Test
 
-### License
+**Die alten Client Scripts löschen.** Unter *Client Script* die Einträge für
+Quotation, Sales Order und Sales Invoice deaktivieren oder entfernen.
 
-mit
+Laufen alte Script und App gleichzeitig, bricht die JavaScript-Konsole mit
+`SyntaxError: Identifier 'MARGE_VOM_UMSATZ' has already been declared` ab —
+und dann funktioniert auf dem Formular gar nichts mehr, auch die
+ERPNext-Standardlogik nicht.
+
+---
+
+## Wie der EK ermittelt wird
+
+Beim Anlegen einer Position wird `custom_ek_preis` **einmal** befüllt und danach
+eingefroren. Ein Angebot vom Jänner behält damit seinen Jänner-EK, auch wenn die
+Preisliste sich später ändert. Die Spalte `custom_ek_quelle` dokumentiert, woher
+der Wert kam.
+
+Reihenfolge der Quellen:
+
+| # | Quelle | Bemerkung |
+|---|---|---|
+| 1 | Einkaufspreisliste | Gültigkeitszeitraum und Einheit werden berücksichtigt |
+| 2 | `Item.last_purchase_rate` | letzter bezahlter Preis, ignoriert Nebenkosten |
+| 3 | `Item.valuation_rate` | Rückfallwert am Artikelstamm |
+| 4 | 0 | Zeile wird im Dashboard als „ohne EK-Preis" gemeldet |
+
+Der zurückgegebene Preis ist immer **pro Lagereinheit und in Firmenwährung**.
+Fremdwährungs-Preislisten werden über den Einkaufskurs des Belegdatums
+umgerechnet, abweichende Einheiten über den Umrechnungsfaktor des Artikels.
+
+Über den Knopf **Kalkulation → EK aus Preisliste neu laden** lassen sich alle
+Zeilen eines Entwurfs erzwungenermaßen aktualisieren.
+
+## Berechtigungen
+
+Die Felder liegen auf `permlevel 0`, sind also für jeden sichtbar, der den Beleg
+sehen darf. Wenn Vertriebsmitarbeiter den Einkaufspreis nicht sehen sollen:
+in *Anpassen-Formular* für `custom_ek`, `custom_gewinn`, `custom_marge` und
+`custom_ek_preis` die Berechtigungsstufe auf `1` setzen und Lese-/Schreibrechte
+auf Stufe 1 nur an die gewünschten Rollen vergeben.
+
+Die Server-Methode `muensch.api.get_ek_rates` prüft Leserechte auf *Item Price*
+und liefert sonst ein leeres Ergebnis — das Formular bleibt bedienbar, der EK
+bleibt leer.
+
+## Offener Punkt: eigene Arbeitszeit
+
+Positionen aus der Zeiterfassung haben keinen EK aus einer Preisliste — die
+tatsächlichen Kosten stehen im Timesheet als `total_costing_amount`, gespeist aus
+*Activity Cost* (Kostensatz je Mitarbeiter und Aktivitätstyp). Solche Zeilen
+gehen aktuell mit 0 in den Wareneinsatz und lassen die Marge zu gut aussehen.
+Das Dashboard weist sie aus.
