@@ -1,7 +1,7 @@
 [project]
 name = "muensch"
 authors = [
-    { name = "Phillip Münsch, BA", email = "pm@visionworks.eu"}
+    { name = "Phillip Münsch, BA", email = "phillip@muensch.at"}
 ]
 description = "different things"
 requires-python = ">=3.10"
@@ -9,6 +9,7 @@ readme = "README.md"
 dynamic = ["version"]
 dependencies = [
     # "frappe~=15.0.0" # Installed and managed by bench.
+    "segno",
 ]
 
 [build-system]

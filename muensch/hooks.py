@@ -5,6 +5,8 @@ app_description = "different things"
 app_email = "pm@visionworks.eu"
 app_license = "mit"
 
+
+jinja = {"methods": ["muensch.utils.epc_qr_data_uri"]}
 # Apps
 # ------------------
 
