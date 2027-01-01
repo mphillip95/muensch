@@ -20,6 +20,8 @@
 #  bei Angeboten und Aufträgen.
 # ============================================================
 
+from datetime import date
+
 import frappe
 from frappe.utils import flt, getdate, nowdate
 
@@ -30,7 +32,9 @@ def get_ek_price_list():
 
 
 @frappe.whitelist()
-def get_ek_rates(items, company=None, transaction_date=None):
+def get_ek_rates(
+	items: str | list, company: str | None = None, transaction_date: str | date | None = None
+) -> dict:
 	"""items: [{"item_code": "..."}, ...]
 
 	Rückgabe: {"ARTIKEL": {"rate": 12.34, "source": "Preisliste"}, ...}
@@ -43,7 +47,7 @@ def get_ek_rates(items, company=None, transaction_date=None):
 		return {}
 
 	items = frappe.parse_json(items) or []
-	date = getdate(transaction_date or nowdate())
+	stichtag = getdate(transaction_date or nowdate())
 	company = company or frappe.defaults.get_user_default("Company")
 	company_currency = frappe.get_cached_value("Company", company, "default_currency") if company else None
 	price_list = get_ek_price_list()
@@ -53,7 +57,7 @@ def get_ek_rates(items, company=None, transaction_date=None):
 		code = entry.get("item_code")
 		if not code or code in out:
 			continue
-		out[code] = _resolve(code, price_list, date, company_currency, company)
+		out[code] = _resolve(code, price_list, stichtag, company_currency, company)
 	return out
 
 
@@ -127,13 +131,13 @@ def _to_company_currency(rate, currency, company_currency, date):
 
 @frappe.whitelist()
 def get_vk_rates(
-	items,
-	price_list,
-	customer=None,
-	transaction_date=None,
-	plc_conversion_rate=None,
-	conversion_rate=None,
-):
+	items: str | list,
+	price_list: str,
+	customer: str | None = None,
+	transaction_date: str | date | None = None,
+	plc_conversion_rate: str | float | None = None,
+	conversion_rate: str | float | None = None,
+) -> dict:
 	"""Verkaufspreise je Belegzeile aus der Preisliste, in Belegwährung.
 
 	Rückgabe: {"<Zeilenname>": 12.34, ...} - 0 heißt: kein Preis gefunden.

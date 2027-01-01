@@ -77,7 +77,11 @@ jobs:
             ${{ runner.os }}-yarn-
 
       - name: Install MariaDB Client
-        run: sudo apt-get update && sudo apt-get install -y mariadb-client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mariadb-client
+          # Neuere Clients verlangen TLS, der Testcontainer (MariaDB 10.6) bietet keins
+          printf '[client-mariadb]\nskip-ssl\n' > ~/.my.cnf
 
       - name: Setup
         run: |
