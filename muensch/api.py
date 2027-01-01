@@ -11,6 +11,9 @@
 #    3. Item.valuation_rate
 #    4. 0
 #
+#  Ein Preislisteneintrag mit 0 gilt als bewusste Angabe (z.B. Sammelartikel
+#  mit wechselndem EK) - dann wird NICHT auf 2. und 3. zurückgefallen.
+#
 #  Der ermittelte Wert wird auf der Belegposition in custom_ek_preis
 #  gespeichert und dort eingefroren. Spätere Preislistenänderungen
 #  verändern also keine bestehenden Belege mehr - genau das will man
@@ -59,7 +62,9 @@ def get_ek_rates(items, company=None, transaction_date=None):
 def _resolve(item_code, price_list, date, company_currency, company):
 	if price_list:
 		rate, currency, uom = _from_price_list(item_code, price_list, date)
-		if rate:
+		if rate is not None:
+			if not rate:
+				return {"rate": 0.0, "source": ""}
 			rate = _to_company_currency(rate, currency, company_currency, date)
 			rate = _to_stock_uom(item_code, rate, uom)
 			return {"rate": flt(rate), "source": "Preisliste"}
@@ -83,6 +88,7 @@ def _from_price_list(item_code, price_list, date):
 
 	valid_from / valid_upto werden ausgewertet; ohne Angabe gilt der
 	Eintrag unbegrenzt. Der jüngste passende gewinnt.
+	Ohne passenden Eintrag ist der Preis None (nicht 0).
 	"""
 	rows = frappe.get_all(
 		"Item Price",
@@ -96,7 +102,7 @@ def _from_price_list(item_code, price_list, date):
 		if r.valid_upto and getdate(r.valid_upto) < date:
 			continue
 		return flt(r.price_list_rate), r.currency, r.uom
-	return 0.0, None, None
+	return None, None, None
 
 
 def _to_stock_uom(item_code, rate, uom):
@@ -123,3 +129,46 @@ def _to_company_currency(rate, currency, company_currency, date):
 	from erpnext.setup.utils import get_exchange_rate
 
 	return flt(rate) * flt(get_exchange_rate(currency, company_currency, date, "for_buying") or 1)
+
+
+@frappe.whitelist()
+def get_vk_rates(
+	items,
+	price_list,
+	customer=None,
+	transaction_date=None,
+	plc_conversion_rate=None,
+	conversion_rate=None,
+):
+	"""Verkaufspreise je Belegzeile aus der Preisliste, in Belegwährung.
+
+	Rückgabe: {"<Zeilenname>": 12.34, ...} - 0 heißt: kein Preis gefunden.
+
+	Die Suche selbst (Kunde, Gültigkeit, Einheit, Packungsgröße) macht ERPNext.
+	Es wird nur gelesen, nie ein Artikelpreis angelegt.
+	"""
+	from erpnext.stock.get_item_details import get_price_list_rate_for
+
+	frappe.has_permission("Item Price", "read", throw=True)
+	if not flt(plc_conversion_rate) or not flt(conversion_rate):
+		frappe.throw(frappe._("Im Beleg fehlt ein Wechselkurs."))
+
+	uom_dependant = frappe.get_cached_value("Price List", price_list, "price_not_uom_dependent")
+	kurs = flt(plc_conversion_rate) / flt(conversion_rate)
+
+	out = {}
+	for entry in frappe.parse_json(items) or []:
+		args = frappe._dict(
+			entry,
+			price_list=price_list,
+			customer=customer,
+			transaction_date=getdate(transaction_date or nowdate()),
+			price_list_uom_dependant=uom_dependant,
+		)
+		rate = get_price_list_rate_for(args, args.item_code)
+		if rate is None:
+			vorlage = frappe.get_cached_value("Item", args.item_code, "variant_of")
+			if vorlage:
+				rate = get_price_list_rate_for(args, vorlage)
+		out[args.name] = flt(rate) * kurs
+	return out

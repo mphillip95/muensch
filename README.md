@@ -74,12 +74,29 @@ Reihenfolge der Quellen:
 | 3 | `Item.valuation_rate` | Rückfallwert am Artikelstamm |
 | 4 | 0 | Zeile wird im Dashboard als „ohne EK-Preis" gemeldet |
 
+Steht ein Artikel mit Preis **0** in der Einkaufspreisliste (z. B. Sammelartikel mit
+wechselndem EK), wird nicht auf 2 und 3 zurückgefallen – der EK ist dann von Hand
+einzutragen.
+
+Im Formular füllt `margin.js` den EK direkt nach der Artikelauswahl. Beim Speichern
+trägt der Server (`margin.py`) fehlende EK-Preise nach, auch bei Belegen aus API,
+Import oder „Auftrag aus Angebot". Vorhandene Werte werden nie überschrieben.
+
 Der zurückgegebene Preis ist immer **pro Lagereinheit und in Firmenwährung**.
 Fremdwährungs-Preislisten werden über den Einkaufskurs des Belegdatums
 umgerechnet, abweichende Einheiten über den Umrechnungsfaktor des Artikels.
 
 Über den Knopf **Kalkulation → EK aus Preisliste neu laden** lassen sich alle
 Zeilen eines Entwurfs erzwungenermaßen aktualisieren.
+
+Wird ein EK von Hand geändert, leert das Formular `custom_ek_quelle`.
+
+## VK-Preise neu laden
+
+**Kalkulation → VK aus Preisliste neu laden** holt die Verkaufspreise eines Entwurfs
+neu aus der im Beleg gewählten Preisliste. Im Dialog lässt sich wählen, ob Rabatte und
+Aufschläge (dazu zählen auch von Hand geänderte Preise) erhalten bleiben. Zeilen ohne
+Listenpreis oder mit Listenpreis 0 bleiben unverändert und werden aufgelistet.
 
 ## Berechtigungen
 

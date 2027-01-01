@@ -105,11 +105,111 @@ muensch.margin = (function () {
 		rows.forEach((r) => {
 			const treffer = rates[r.item_code];
 			if (!treffer || !flt(treffer.rate)) return;
+			// Während der Abfrage von Hand eingetragen -> nicht überschreiben
+			if (!force && flt(r.custom_ek_preis)) return;
+			// Merken, damit der custom_ek_preis-Handler das nicht für Handeingabe hält
+			r.__ek_auto = flt(treffer.rate);
 			frappe.model.set_value(r.doctype, r.name, "custom_ek_preis", flt(treffer.rate));
 			frappe.model.set_value(r.doctype, r.name, "custom_ek_quelle", treffer.source || "");
 		});
 
 		return berechne(frm);
+	}
+
+	// Verkaufspreise aller Zeilen neu aus der Preisliste des Belegs holen.
+	// Nicht über cscript.apply_price_list: das setzt Zeilen mit Listenpreis 0
+	// (Sammelartikel) auf 0 und kann nebenbei neue Artikelpreise anlegen.
+	async function vk_laden(frm, { rabatte_behalten = true } = {}) {
+		const doc = frm.doc;
+		const rows = (doc.items || []).filter(
+			(r) => r.item_code && !r.is_free_item && !flt(r.blanket_order_rate)
+		);
+		if (!rows.length) return [];
+
+		const kunde =
+			doc.doctype === "Quotation"
+				? doc.quotation_to === "Customer" && doc.party_name
+				: doc.customer;
+		const rates = await frappe.xcall("muensch.api.get_vk_rates", {
+			items: rows.map((r) => ({
+				name: r.name,
+				item_code: r.item_code,
+				qty: r.qty,
+				uom: r.uom,
+				stock_uom: r.stock_uom,
+				conversion_factor: r.conversion_factor,
+				batch_no: r.batch_no,
+			})),
+			price_list: doc.selling_price_list,
+			customer: kunde || null,
+			transaction_date: doc.transaction_date || doc.posting_date,
+			plc_conversion_rate: doc.plc_conversion_rate,
+			conversion_rate: doc.conversion_rate,
+		});
+
+		const ohne = [];
+		for (const r of rows) {
+			const preis = flt(rates[r.name], precision("price_list_rate", r));
+			if (!preis) {
+				ohne.push(`${r.idx} - ${r.item_code}`);
+				continue;
+			}
+			if (rabatte_behalten) {
+				// Rabatt in % gilt weiter, der Betrag wird vom neuen Preis gerechnet
+				if (flt(r.price_list_rate) !== preis && flt(r.discount_percentage)) {
+					r.discount_amount = 0;
+				}
+			} else {
+				Object.assign(r, {
+					discount_percentage: 0,
+					discount_amount: 0,
+					margin_type: "",
+					margin_rate_or_amount: 0,
+					rate_with_margin: 0,
+				});
+			}
+			// Löst in ERPNext die Neuberechnung von Preis, Rabatt und Summen aus
+			await frappe.model.set_value(r.doctype, r.name, "price_list_rate", preis);
+			if (!rabatte_behalten) {
+				await frappe.model.set_value(r.doctype, r.name, "rate", preis);
+			}
+		}
+		frm.refresh_field("items");
+		await berechne(frm);
+		return ohne;
+	}
+
+	function vk_dialog(frm) {
+		if (!frm.doc.selling_price_list) {
+			frappe.msgprint(__("Im Beleg ist keine Preisliste ausgewählt."));
+			return;
+		}
+		frappe.prompt(
+			[
+				{
+					fieldname: "rabatte_behalten",
+					fieldtype: "Check",
+					default: 1,
+					label: __("Rabatte und Aufschläge behalten"),
+					description: __(
+						"Auch von Hand geänderte Preise speichert ERPNext als Rabatt oder Aufschlag. Ohne Haken gilt überall der reine Listenpreis."
+					),
+				},
+			],
+			async (werte) => {
+				const ohne = await vk_laden(frm, { rabatte_behalten: !!werte.rabatte_behalten });
+				frappe.show_alert({ message: __("VK-Preise aktualisiert"), indicator: "green" });
+				if (ohne.length) {
+					frappe.msgprint({
+						title: __("Ohne Listenpreis, unverändert gelassen"),
+						message: ohne.map((t) => frappe.utils.escape_html(t)).join("<br>"),
+						indicator: "orange",
+					});
+				}
+			},
+			__("VK aus Preisliste {0} neu laden", [frm.doc.selling_price_list]),
+			__("Neu laden")
+		);
 	}
 
 	function setup(parent_dt, child_dt) {
@@ -133,6 +233,14 @@ muensch.margin = (function () {
 							),
 						__("Kalkulation")
 					);
+					// Gutschriften übernehmen die Preise der Originalrechnung
+					if (!frm.doc.is_return) {
+						frm.add_custom_button(
+							__("VK aus Preisliste neu laden"),
+							() => vk_dialog(frm),
+							__("Kalkulation")
+						);
+					}
 				}
 			},
 			onload_post_render: (frm) => ek_laden(frm),
@@ -149,9 +257,20 @@ muensch.margin = (function () {
 		frappe.ui.form.on(child_dt, {
 			// ERPNext befüllt die Zeile nach der Artikelauswahl asynchron nach,
 			// deshalb der kurze Versatz
-			item_code: (frm) => setTimeout(() => ek_laden(frm), 800),
+			item_code: (frm, cdt, cdn) => {
+				// EK des vorherigen Artikels verwerfen, sonst bliebe er stehen
+				frappe.model.set_value(cdt, cdn, { custom_ek_preis: 0, custom_ek_quelle: "" });
+				setTimeout(() => ek_laden(frm), 800);
+			},
 			uom: (frm) => setTimeout(() => ek_laden(frm), 800),
-			custom_ek_preis: (frm) => berechne(frm),
+			custom_ek_preis: (frm, cdt, cdn) => {
+				// Von Hand geändert -> der Wert stammt nicht mehr aus der Quelle
+				const row = frappe.get_doc(cdt, cdn);
+				if (row.custom_ek_quelle && flt(row.custom_ek_preis) !== flt(row.__ek_auto)) {
+					frappe.model.set_value(cdt, cdn, "custom_ek_quelle", "");
+				}
+				berechne(frm);
+			},
 			qty: (frm) => berechne(frm),
 			rate: (frm) => berechne(frm),
 			conversion_factor: (frm) => berechne(frm),
@@ -161,7 +280,7 @@ muensch.margin = (function () {
 		});
 	}
 
-	return { setup, berechne, ek_laden };
+	return { setup, berechne, ek_laden, vk_laden };
 })();
 
 muensch.margin.setup("Quotation", "Quotation Item");
