@@ -12,7 +12,7 @@ app_include_js = "muensch.bundle.js"
 jinja = {"methods": ["muensch.utils.epc_qr_data_uri"]}
 
 doc_events = {
-    "Quotation":     {"validate": "muensch.margin.berechne_marge"},
-    "Sales Order":   {"validate": "muensch.margin.berechne_marge"},
-    "Sales Invoice": {"validate": "muensch.margin.berechne_marge"},
+	"Quotation": {"validate": "muensch.margin.berechne_marge"},
+	"Sales Order": {"validate": "muensch.margin.berechne_marge"},
+	"Sales Invoice": {"validate": "muensch.margin.berechne_marge"},
 }

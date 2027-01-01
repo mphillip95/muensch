@@ -45,9 +45,7 @@ def get_ek_rates(items, company=None, transaction_date=None):
 	items = frappe.parse_json(items) or []
 	date = getdate(transaction_date or nowdate())
 	company = company or frappe.defaults.get_user_default("Company")
-	company_currency = (
-		frappe.get_cached_value("Company", company, "default_currency") if company else None
-	)
+	company_currency = frappe.get_cached_value("Company", company, "default_currency") if company else None
 	price_list = get_ek_price_list()
 
 	out = {}
@@ -70,9 +68,7 @@ def _resolve(item_code, price_list, date, company_currency, company):
 			return {"rate": flt(rate), "source": "Preisliste"}
 
 	item = (
-		frappe.get_cached_value(
-			"Item", item_code, ["last_purchase_rate", "valuation_rate"], as_dict=True
-		)
+		frappe.get_cached_value("Item", item_code, ["last_purchase_rate", "valuation_rate"], as_dict=True)
 		or {}
 	)
 	if flt(item.get("last_purchase_rate")):
@@ -117,9 +113,7 @@ def _to_stock_uom(item_code, rate, uom):
 	stock_uom = frappe.get_cached_value("Item", item_code, "stock_uom")
 	if uom == stock_uom:
 		return rate
-	cf = frappe.db.get_value(
-		"UOM Conversion Detail", {"parent": item_code, "uom": uom}, "conversion_factor"
-	)
+	cf = frappe.db.get_value("UOM Conversion Detail", {"parent": item_code, "uom": uom}, "conversion_factor")
 	return flt(rate) / flt(cf) if flt(cf) else flt(rate)
 
 

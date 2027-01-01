@@ -36,9 +36,7 @@ def berechne_marge(doc, method=None):
 
 	for row in doc.get("items") or []:
 		# Menge in Lagereinheiten - der EK-Preis ist pro Lagereinheit hinterlegt
-		menge = flt(row.get("stock_qty")) or flt(row.get("qty")) * (
-			flt(row.get("conversion_factor")) or 1
-		)
+		menge = flt(row.get("stock_qty")) or flt(row.get("qty")) * (flt(row.get("conversion_factor")) or 1)
 		ek += flt(row.get("custom_ek_preis")) * menge
 		# base_* = Firmenwährung, net_* = ohne Steuern, nach Rabatt
 		umsatz += flt(row.get("base_net_amount")) or flt(row.get("base_amount"))
@@ -47,9 +45,7 @@ def berechne_marge(doc, method=None):
 	doc.custom_gewinn = flt(umsatz - doc.custom_ek, doc.precision("custom_gewinn"))
 
 	basis = umsatz if _marge_vom_umsatz() else doc.custom_ek
-	doc.custom_marge = (
-		flt((doc.custom_gewinn / basis) * 100, doc.precision("custom_marge")) if basis else 0.0
-	)
+	doc.custom_marge = flt((doc.custom_gewinn / basis) * 100, doc.precision("custom_marge")) if basis else 0.0
 
 
 def _ek_ergaenzen(doc):

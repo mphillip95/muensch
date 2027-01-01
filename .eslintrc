@@ -25,6 +25,7 @@
 	},
 	"root": true,
 	"globals": {
+		"muensch": true,
 		"frappe": true,
 		"Vue": true,
 		"SetVueGlobals": true,
