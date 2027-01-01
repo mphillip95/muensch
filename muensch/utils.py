@@ -46,10 +46,10 @@ def epc_qr_data_uri(name, reference, iban, amount, scale=4, border=0, currency="
 
 	try:
 		qr = helpers.make_epc_qr(
-			name=str(name)[:70],          # EPC-Spezifikation: max. 70 Zeichen
+			name=str(name)[:70],  # EPC-Spezifikation: max. 70 Zeichen
 			iban=str(iban).replace(" ", ""),
 			amount=float(amount),
-			text=str(reference)[:140],    # Verwendungszweck: max. 140 Zeichen
+			text=str(reference)[:140],  # Verwendungszweck: max. 140 Zeichen
 		)
 		buf = io.BytesIO()
 		qr.save(buf, kind="png", scale=int(scale), border=int(border))
